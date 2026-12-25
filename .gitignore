@@ -1,0 +1,20 @@
+# local settings and secrets
+local.env
+.env
+# data, weights, outputs
+/work/
+/BDAPPV/
+/Bradbury/
+/external/
+*.pt
+*.onnx
+*.safetensors
+*.tar
+*.tgz
+*.cact
+# caches
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+node_modules/

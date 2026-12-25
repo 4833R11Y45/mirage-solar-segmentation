@@ -1,0 +1,13 @@
+# Env solar_baselines (Python 3.11): training, ONNX export, quantization, scoring, benchmarks.
+# Then: pip install --no-deps ultralytics==8.4.255 ultralytics-thop==2.2.7
+-r requirements_modal.txt
+imagecodecs==2026.3.6
+modal==1.7.1
+onnx==1.24.0
+onnx-ir==1.2.0
+onnxruntime==1.32.0
+onnxscript==0.7.2
+onnxslim==0.1.101
+playwright==1.66.1
+pytest==9.2.0
+tifffile==2026.3.3

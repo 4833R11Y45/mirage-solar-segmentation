@@ -1,0 +1,61 @@
+<!doctype html><meta charset="utf-8"><title>Mirage WASM bench</title><pre id="log">running</pre>
+<script src="/engine/cactus.js"></script>
+<script>
+// Reads /job.json {settings, min_score, tiles}, /model.cact and /tiles/<id>.png.
+// Timed per tile: RGBA pixels -> engine answer -> 512x512 mask, as in web/bench_onnx.html. PNG decoding is not timed.
+const S = 512;
+
+// Same rule as solar/mirage/decode.py with rule="all": every detection at or above the cut-off, repeated boxes once, union of masks.
+function union(answer, minScore) {
+  const mask = new Uint8Array(S * S), seen = new Set();
+  for (const o of answer.objects || []) {
+    const key = JSON.stringify(o.bbox);
+    if (!o.bbox || !o.mask || o.score < minScore || seen.has(key)) continue;
+    seen.add(key);
+    let at = 0, on = false;  // uncompressed column-major runs, background first
+    for (const n of o.mask.counts) { if (on) for (let i = at; i < at + n; i++) mask[(i % S) * S + Math.floor(i / S)] = 1; at += n; on = !on; }
+  }
+  return mask;
+}
+
+// 1 bit per pixel, most significant bit first (numpy.unpackbits), as base64.
+function pack(mask) {
+  const bytes = new Uint8Array(mask.length / 8);
+  for (let i = 0; i < mask.length; i++) if (mask[i]) bytes[i >> 3] |= 128 >> (i & 7);
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 4096) s += String.fromCharCode(...bytes.subarray(i, i + 4096));
+  return btoa(s);
+}
+
+(async () => {
+  const job = await (await fetch("/job.json")).json(), M = await createCactus({ locateFile: (f) => "/engine/" + f });
+  const put = (b) => { const p = M._malloc(b.length); M.HEAPU8.set(b, p); return p; };
+  const str = (s) => put(new TextEncoder().encode(s + "\0"));
+  const text = (p) => { let e = p; while (M.HEAPU8[e]) e++; return new TextDecoder().decode(M.HEAPU8.slice(p, e)); };
+  const weights = new Uint8Array(await (await fetch("/model.cact")).arrayBuffer());
+  let t = performance.now();
+  const code = M.ccall("cactus_load", "number", ["number", "number"], [put(weights), BigInt(weights.length)]);
+  const load = performance.now() - t, cap = 8 << 20, out = M._malloc(cap), ms = [], masks = [];
+  if (code < 0) throw new Error("load: " + text(M._cactus_last_error()));
+  const options = str(JSON.stringify(job.settings)), language = str("en"), keywords = str("");
+  const predict = (rgba) => {
+    const rgb = new Uint8Array(3 * S * S);
+    for (let i = 0, j = 0; i < rgba.length; i += 4) { rgb[j++] = rgba[i]; rgb[j++] = rgba[i + 1]; rgb[j++] = rgba[i + 2]; }
+    const p = put(rgb), r = M._cactus_describe(p, S, S, options, language, keywords, out, cap);
+    M._free(p);
+    if (r < 0) throw new Error("describe: " + text(M._cactus_last_error()));
+    return union(JSON.parse(text(out)), job.min_score);
+  };
+  for (const [i, id] of [job.tiles[0], ...job.tiles].entries()) {  // the first run is the warm-up
+    const bitmap = await createImageBitmap(await (await fetch(`/tiles/${id}.png`)).blob(), { colorSpaceConversion: "none" });
+    const ctx = new OffscreenCanvas(S, S).getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(bitmap, 0, 0);
+    const rgba = ctx.getImageData(0, 0, S, S).data;
+    t = performance.now();
+    const mask = predict(rgba);
+    if (i) { ms.push(performance.now() - t); masks.push(pack(mask)); }
+  }
+  window.result = { ua: navigator.userAgent, isolated: crossOriginIsolated, threads: 1, load_ms: load, ms, masks };
+  document.getElementById("log").textContent = "done";
+})().catch((e) => { window.result = { error: String(e && e.stack || e) }; });
+</script>

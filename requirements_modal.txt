@@ -1,0 +1,16 @@
+# Same versions as the local env solar_baselines. ultralytics is installed with --no-deps in modal_app.py
+# because it would add opencv-python next to opencv-python-headless.
+torch==2.16.0
+torchvision==0.29.2
+transformers==5.27.1
+numpy==2.4.6
+pandas==3.1.2
+pillow==13.0.0
+opencv-python-headless==5.1.0.95
+scipy==1.17.1
+matplotlib==3.11.2
+polars==2.2.0
+psutil==7.2.2
+PyYAML==6.0.5
+requests==2.34.2
+tqdm
