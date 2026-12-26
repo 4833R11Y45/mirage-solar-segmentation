@@ -131,7 +131,7 @@ The published models were each trained on one provider, mine on both and on Brad
 
 ## Setup
 
-Linux (or WSL2) with conda. Training needs an NVIDIA GPU; prediction, scoring and the benchmarks run on a CPU. Disk: 53 GB for the sources and about
+Linux (or WSL2) with `git`, `curl` and conda. Training needs an NVIDIA GPU; prediction, scoring and the benchmarks run on a CPU. Disk: 53 GB for the sources and about
 35 GB for the dataset and runs.
 
 Two environments, because the CUDA libraries of PyTorch replace files that JAX loads from the same place:
@@ -301,8 +301,8 @@ SegFormer-B0 and YOLO26n-seg: one script exports to ONNX, makes the 8-bit versio
 
 ```bash
 conda activate solar_baselines
-RUN=segformer_b0_jit ARM=segformer_b0_jit LABEL="40 epochs, jitter 0.7"  SKIP=torch scripts/finish_baseline.sh segformer
-RUN=yolo26n_seg_jit  ARM=yolo26n_seg_jit  LABEL="100 epochs, jitter 0.7" SKIP=torch scripts/finish_baseline.sh yolo
+RUN=segformer_b0_jit ARM=segformer_b0_jit LABEL="40 epochs, jitter 0.7"  SKIP=torch bash scripts/finish_baseline.sh segformer
+RUN=yolo26n_seg_jit  ARM=yolo26n_seg_jit  LABEL="100 epochs, jitter 0.7" SKIP=torch bash scripts/finish_baseline.sh yolo
 ```
 
 Mirage: the engine is slow, so val is predicted once with every detection, and the cut-off is chosen on the saved scores. All steps continue where they stopped.
@@ -369,7 +369,7 @@ python scripts/bench_cpu.py --arm mirage_ft
 
 The browser benchmark needs more:
 
-- **Node.js with npm**, to fetch `onnxruntime-web`. Node needs the system library `libatomic1` (`sudo apt install libatomic1`, or without sudo
+- **Node.js with npm**, to fetch `onnxruntime-web` (`sudo apt install nodejs npm`, or `conda install -c conda-forge nodejs` without sudo). Node needs the system library `libatomic1` (`sudo apt install libatomic1`, or without sudo
   `export LD_LIBRARY_PATH=$CONDA_PREFIX/lib`, because the conda environment already contains `libatomic.so.1`).
 - **Chromium.** `playwright install --with-deps chromium` downloads it and installs its system libraries, which needs sudo. Without sudo, set `CHROMIUM` in `local.env` to a Chrome or
   Chromium that already runs on the machine. `playwright install chromium` alone needs no sudo, but the browser starts only if its libraries (`libnss3`, `libnspr4`, `libasound2` and others) are present.

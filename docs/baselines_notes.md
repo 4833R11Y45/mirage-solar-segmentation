@@ -79,8 +79,8 @@ learning rate first jumps up to where a run of that length would be. The result 
 ## 4. After training
 
 ```bash
-RUN=segformer_b0_jit ARM=segformer_b0_jit LABEL="40 epochs, jitter 0.7" SKIP=torch scripts/finish_baseline.sh segformer
-RUN=yolo26n_seg_jit ARM=yolo26n_seg_jit LABEL="100 epochs, jitter 0.7" SKIP=torch scripts/finish_baseline.sh yolo
+RUN=segformer_b0_jit ARM=segformer_b0_jit LABEL="40 epochs, jitter 0.7" SKIP=torch bash scripts/finish_baseline.sh segformer
+RUN=yolo26n_seg_jit ARM=yolo26n_seg_jit LABEL="100 epochs, jitter 0.7" SKIP=torch bash scripts/finish_baseline.sh yolo
 python scripts/compare.py --split test
 ```
 

@@ -4,7 +4,7 @@ How to repeat them on your own machine. The results are in [results.md](results.
 Both need the full dataset, the setup of the [README](../README.md#setup) and the published Mirage weights (`python scripts/mirage_fetch.py`).
 
 I ran the training on a rented L40S and most Mirage engine predictions in cloud containers, with these same scripts and settings; [modal.md](modal.md#the-two-extra-experiments) has those commands.
-The command sequences below were put together from those runs and have not been run from start to end on one laptop.
+The command sequences below were put together from those runs. On a laptop with a 6 GB GPU I ran each of them once at reduced length (100 images, 400 steps, one epoch, 40 photos) to check that every command works; the full-length runs were not repeated there.
 
 ## Few labelled images
 
@@ -19,10 +19,10 @@ python scripts/make_fewlabel_splits.py
 
 ```bash
 conda activate solar_baselines
-scripts/run_fewlabel.sh                                  # or: scripts/run_fewlabel.sh segformer_b0_n100
+bash scripts/run_fewlabel.sh                             # or: bash scripts/run_fewlabel.sh segformer_b0_n100
 ```
 
-It passes `--ids <list>` and `--epoch-images 10000` to `train_segformer.py` and `train_yolo.py`: the images repeat, with new augmentation, until an epoch has 10,000. Both options work with any list of sample ids.
+It passes `--ids <list>` and `--epoch-images 10000` to `train_segformer.py` and `train_yolo.py`: the images repeat, with new augmentation, until an epoch has 10,000. Both options work with any list of sample ids. The script has fixed lengths and batch sizes (32 for SegFormer-B0, 64 for YOLO26n-seg) and no short mode; on a small GPU, lower `--batch` in the script.
 
 **3. Mirage, detector only (JAX).** `--ids-file` is the same option in the Mirage scripts.
 
@@ -55,7 +55,7 @@ python scripts/mirage_make_jsonl.py --out "$LORA/data_n2500" --ids-file "$IDS/fe
 python scripts/mirage_lora.py --name few_n2500 --name-all --data "$LORA/data_n2500" --perception "$RUNS/few_n2500"
 ```
 
-Then predict and score `$LORA/few_n2500/mirage.cact` as in [Prediction and scoring](../README.md#prediction-and-scoring), with the arm name `mirage_n2500`. The cut-off was 0.40.
+Then predict and score `$LORA/few_n2500/mirage.cact` as in [Prediction and scoring](../README.md#prediction-and-scoring), with the arm name `mirage_n2500`. The cut-off was 0.40. Run `python scripts/fewlabel_table.py` again afterwards, so that the table gets the engine row.
 
 **The official fine-tuning on the same images:**
 
@@ -94,7 +94,7 @@ python scripts/mirage_train_dense.py --name mirage_joint --rows 0 --steps 10000 
     --jitter 0.7 --keep-images "$C/images" --keep-batch 16 --keep-weight 4
 ```
 
-This was run on a GPU with 48 GB. For a small GPU `--accumulate 4` splits both halves of the batch, but I have not tried it together with the photos.
+This was run on a GPU with 48 GB. For a small GPU `--accumulate 4` splits both halves of the batch; a short run with the photos fitted in 6 GB (3.4 GB used, 1.4 s per step, so about 4 hours for the full length).
 
 **4. Decoder:** 2,112 panel tiles and the 1,056 answers.
 
@@ -115,7 +115,7 @@ python scripts/mirage_cutoff.py apply "$P/mirage_joint_raw" "$P/mirage_joint" 0.
 bash scripts/mirage_predict_arm.sh mirage_joint "$W" $N --rule names --min-score 0.45
 ```
 
-**6. General abilities**, on a fixed set of 500 COCO val2017 photos that are in neither training set:
+**6. General abilities**, on a fixed set of 500 COCO val2017 photos that are in neither training set. `$LORA/mirage_lora/mirage.cact` is the panel-only model from the [README's main run](../README.md#mirage); this document does not make it. `download --count N` fetches fewer photos for a short check.
 
 ```bash
 V=$SOLAR_WORK/coco_val

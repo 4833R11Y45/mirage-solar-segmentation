@@ -69,7 +69,7 @@ modal run --detach modal_app.py::launch --model segformer --name segformer_b0_n1
   --ids "$SOLAR_WORK/solar512/splits/fewlabel_100.txt" --epoch-images 10000
 modal run --detach modal_app.py::launch --model yolo --name yolo26n_seg_n100 --gpu L40S --epochs 25 --jitter 0.7 --minutes 20 \
   --ids "$SOLAR_WORK/solar512/splits/fewlabel_100.txt" --epoch-images 10000
-FETCH=modal ONNX_ON=modal scripts/run_fewlabel.sh segformer_b0_n100 yolo26n_seg_n100
+FETCH=modal ONNX_ON=modal bash scripts/run_fewlabel.sh segformer_b0_n100 yolo26n_seg_n100
 ```
 
 `--minutes` is a time guard: the run stops cleanly before it. To continue a finished run with more epochs, add `--extend`.
