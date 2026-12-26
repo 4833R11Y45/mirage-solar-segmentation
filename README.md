@@ -13,6 +13,11 @@ and faster on this laptop: 12 to 93 times on one CPU thread, 1.8 to 7 times on o
 Fewer labels do not help Mirage: with 100, 500 and 2,500 training images SegFormer-B0 leads, and Mirage is ahead of YOLO26n-seg only with 100, narrowly. One Mirage file can keep
 most of its general abilities next to the panels, but then its panel IoU drops to 0.635. What remains in its favour is the [licence](#licences).
 
+![Flow diagram: from the two data sources through the dataset build, the split, three training paths, the deployable files, prediction and timing, to the comparison](docs/figures/flow_diagram.png)
+
+A one-page summary is in [docs/figures/poster.pdf](docs/figures/poster.pdf) ([PNG](docs/figures/poster.png)). The Ultralytics and Cactus Compute logos in it
+belong to their owners and only name the tools compared.
+
 ## Results
 
 Test split, 7,789 tiles of 512 x 512 px that no model saw in training or model selection.
