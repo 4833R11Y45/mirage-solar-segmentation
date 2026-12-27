@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from solar.baselines.data import make_yolo_layout, subset_name
+from solar.eval.select import POOL
 from solar.tiling import TILE
 
 PRETRAINED = "yolo26n-seg.pt"
@@ -21,7 +22,8 @@ MAX_DET = 300
 def train(dataset: Path, out: Path, layout: Path, epochs: int = 40, batch: int = 32, workers: int = 4, seed: int = 0,
           device: str | None = None, limit_train: int | None = None, limit_val: int | None = None,
           max_minutes: float | None = None, on_checkpoint=lambda: None, pretrained: str = PRETRAINED, jitter: float = 0.0,
-          ids: list[str] | None = None, epoch_images: int | None = None) -> dict:
+          ids: list[str] | None = None, epoch_images: int | None = None, extra_ids: list[str] | None = None, pool: Path = POOL,
+          stock: bool = False) -> dict:
     """Fine-tune; Ultralytics keeps the epoch with the best val fitness in best.pt. Resumes if interrupted.
 
     A finished run is extended by calling this again with more ``epochs``. Ultralytics strips the optimizer from last.pt
@@ -29,18 +31,22 @@ def train(dataset: Path, out: Path, layout: Path, epochs: int = 40, batch: int =
 
     ``max_minutes`` is a safety stop checked after each epoch. Pick ``epochs`` to finish before it,
     because a stopped run has not completed its learning-rate schedule.
+
+    ``stock`` leaves every augmentation setting and the learning-rate schedule at the defaults of Ultralytics.
     """
     import torch
     from ultralytics import YOLO
 
+    if stock and jitter:
+        raise ValueError("stock augmentation and jitter exclude each other")
     start = time.time()
     out = Path(out).resolve()
-    data = make_yolo_layout(dataset, layout, limit_train, limit_val, ids, epoch_images)
+    data = make_yolo_layout(dataset, layout, limit_train, limit_val, ids, epoch_images, extra_ids, pool)
     last = out / "weights" / "last.pt"
     full, done = out / "weights" / "resume.pt", out / "summary.json"
     if done.exists():
         old = json.loads(done.read_text())
-        if epochs <= old["epochs_requested"] or (old["batch"], old["seed"], old.get("jitter", 0.0), old.get("subset")) != (batch, seed, jitter, subset_name(ids)):
+        if epochs <= old["epochs_requested"] or (old["batch"], old["seed"], old.get("jitter", 0.0), old.get("subset"), old.get("extra"), old.get("stock", False)) != (batch, seed, jitter, subset_name(ids), subset_name(extra_ids), stock):
             raise RuntimeError(f"{out} is finished ({old['epochs_requested']} epochs); more epochs with the same batch, seed, jitter and images extend it")
         ckpt = torch.load(full, map_location="cpu", weights_only=False)
         ckpt["train_args"] |= {"epochs": epochs}
@@ -63,7 +69,11 @@ def train(dataset: Path, out: Path, layout: Path, epochs: int = 40, batch: int =
             trainer.stop = True
 
     model.add_callback("on_fit_epoch_end", limit_time)
-    options = {}
+    # Ground resolution is kept: no perspective or shear, at most 10% scale. Mosaic crops, it does not shrink.
+    # With jitter they are off: they leave grey bands that show the frame of the photo.
+    options = {} if stock else dict(
+        cos_lr=True, scale=0.0 if jitter else 0.1, translate=0.0 if jitter else 0.1, degrees=0.0, fliplr=0.5, flipud=0.5, hsv_h=0.01, hsv_s=0.3, hsv_v=0.2,
+        mosaic=0.5, close_mosaic=max(1, epochs // 8), mixup=0.0, copy_paste=0.0, erasing=0.0)
     if jitter:
         from solar.baselines.yolo_jitter import trainer as jitter_trainer
 
@@ -72,16 +82,12 @@ def train(dataset: Path, out: Path, layout: Path, epochs: int = 40, batch: int =
         **options,
         data=str(data), resume=resume, epochs=epochs, batch=batch, imgsz=TILE,
         workers=workers, seed=seed, deterministic=True, device=device, project=str(out.parent), name=out.name, exist_ok=True,
-        cos_lr=True, patience=0, plots=False, cache=False,
+        patience=0, plots=False, cache=False,
         nms=False,  # validate and select epochs with the NMS-free head, the one that is deployed
-        # Ground resolution is kept: no perspective or shear, at most 10% scale. Mosaic crops, it does not shrink.
-        # With jitter they are off: they leave grey bands that show the frame of the photo.
-        scale=0.0 if jitter else 0.1, translate=0.0 if jitter else 0.1, degrees=0.0, fliplr=0.5, flipud=0.5, hsv_h=0.01, hsv_s=0.3, hsv_v=0.2,
-        mosaic=0.5, close_mosaic=max(1, epochs // 8), mixup=0.0, copy_paste=0.0, erasing=0.0,
     )
     log = list(csv.DictReader((out / "results.csv").open()))  # a killed epoch appears twice after a resume
     times = [0.0] + [float(r["time"]) for r in log]
-    summary = {"seconds": round(time.time() - start), "resumed": resume, "epochs_requested": epochs, "batch": batch, "seed": seed, "jitter": jitter, "subset": subset_name(ids),
+    summary = {"seconds": round(time.time() - start), "resumed": resume, "epochs_requested": epochs, "batch": batch, "seed": seed, "jitter": jitter, "subset": subset_name(ids), "extra": subset_name(extra_ids), "stock": stock,
                "n_train": len(list((data.parent / "images/train").iterdir())),
                "n_val": len(list((data.parent / "images/val").iterdir())),
                "val": {k: float(v) for k, v in model.trainer.metrics.items()} if model.trainer.metrics else None,

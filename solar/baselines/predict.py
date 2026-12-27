@@ -17,7 +17,7 @@ from solar.baselines.runtime import Predictor
 from solar.eval import contract
 from solar.eval.score import current_truth_hash
 from solar.eval.shift import shift_rows, shifted, split_name
-from solar.eval.select import image_path, load_manifest, select, stitched_rows
+from solar.eval.select import POOL, POOL_SPLITS, image_path, load_manifest, select, stitched_rows
 
 GRID = np.round(np.arange(0.01, 1.0, 0.01), 2)  # candidate thresholds
 
@@ -72,7 +72,7 @@ def rows_for(split: str, dataset: Path, limit: int | None):
     if split == "test_full":
         rows = stitched_rows(load_manifest(dataset))
         return rows[rows["split"] == "test_full"]
-    return select(split, dataset, limit)
+    return select(split, POOL if split in POOL_SPLITS else dataset, limit)
 
 
 def run(arm: str, kind: str, weights: Path, split: str, dataset: Path, root: Path, device: str = "cpu",
@@ -101,7 +101,7 @@ def run(arm: str, kind: str, weights: Path, split: str, dataset: Path, root: Pat
         if origin["truth_hash"] != current_truth_hash(select("val", dataset, origin["limit"]), dataset):
             raise RuntimeError(f"{arm}: the val labels changed since the threshold was chosen; predict val again")
         threshold = arm_info["thresholds"]["score"]
-    source = source or local_source(kind, weights, dataset, device, threads, shift)
+    source = source or local_source(kind, weights, POOL if split in POOL_SPLITS else dataset, device, threads, shift)
     writer = contract.Writer(arm, name, root)
     search, temp, pending = ThresholdSearch(), Path(tempfile.mkdtemp(prefix="predict_", dir=root)), {}
     info = {r.sample_id: r for r in rows.itertuples(index=False)}

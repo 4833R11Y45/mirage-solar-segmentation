@@ -99,23 +99,51 @@ What it runs, step by step:
 **Off-centre test.** `predict_*.py --shift` and `evaluate_shift.py` score the BDAPPV test tiles again after moving image and mask by 96 px (mirrored
 borders), with the same thresholds. `compare.py` shows the result next to the ordinary IoU. `--shift flat` leaves the border black instead.
 
-BDAPPV photos are centred on the annotated installation, and a model can learn that. YOLO26n-seg trained with the usual Ultralytics settings for 32
-epochs scores 0.834 IoU on the Google test photos and **0.287** when they are moved by 96 px (IGN: 0.725 and 0.692). The mirroring is not the reason, as
-a check on 60 Google photos shows:
+BDAPPV photos are centred on the annotated installation, and a model can learn that. Two YOLO26n-seg runs without jitter, 32 epochs each, same
+data and seed, show it on the test photos (fp32 ONNX, IoU):
 
-| input | IoU | photos with a hit |
+| run | Google: centred | moved 96 px, mirrored border | moved 96 px, black border | IGN: centred | mirrored | black |
+|---|---|---|---|---|---|---|
+| `yolo26n_seg_stock`: stock Ultralytics augmentation (`--stock`) | 0.868 | **0.628** | 0.880 | 0.722 | 0.706 | 0.746 |
+| `yolo26n_seg_ft`: my first settings | 0.834 | **0.287** | 0.877 | 0.725 | 0.692 | 0.747 |
+| `yolo26n_seg_jit`: jitter 0.7, 100 epochs | 0.878 | 0.876 | 0.880 | 0.731 | 0.736 | 0.747 |
+
+My first settings were milder than the stock ones, to keep the ground resolution: `scale` 0.1 (stock 0.5), `mosaic` 0.5 (1.0), `flipud` 0.5 (0),
+`hsv` 0.01 / 0.3 / 0.2 (0.015 / 0.7 / 0.4), `close_mosaic` at one eighth of the epochs (10), cosine schedule. They made the problem much worse: the
+stock settings lose 0.24 IoU on moved Google photos, mine lost 0.55. The runs differ in several settings at once, so which one matters is not known.
+One seed per run. The stock run was made with Ultralytics 8.4.255 and passes no augmentation argument at all; of its other arguments only `imgsz`
+512, `batch` 64, `epochs` 32, `patience` 0 and `nms=False` are not default.
+
+The mirroring is not the reason, as a check on 60 Google photos shows (`scripts/check_centre_bias.py`, threshold 0.25, IoU and photos with a hit):
+
+| input | stock | my first settings |
 |---|---|---|
-| original | 0.900 | 60 of 60 |
-| moved by 96 px, mirrored border | 0.175 | 10 |
-| moved by 96 px, black or grey border | 0.904 | 60 |
-| centred, mirrored ring around it | 0.896 | 60 |
-| 320 px crop from the centre, enlarged | 0.790 | 57 |
-| 320 px crop from the corner, enlarged | 0.041 | 3 |
+| original | 0.893, 60 | 0.900, 60 |
+| moved by 96 px, mirrored border | 0.582, 38 | 0.175, 10 |
+| moved by 96 px, black border | 0.892, 60 | 0.904, 60 |
+| moved by 96 px, grey border | 0.893, 60 | 0.904, 60 |
+| centred, mirrored ring around it | 0.879, 60 | 0.896, 60 |
+| 320 px crop from the centre, enlarged | 0.872, 59 | 0.790, 57 |
+| 320 px crop from the corner, enlarged | 0.345, 22 | 0.041, 3 |
 
-The model looks for the middle of the photo. Ultralytics' own shift (grey border) and mosaic keep the photo's frame visible, so they do not help. For
-this reason the main baseline runs use `--jitter 0.7`: a random zoom (0.75 to 1.33) and shift (up to 160 px) with mirrored borders, the same transform for
-SegFormer (`solar/baselines/data.py`) and YOLO (`solar/baselines/yolo_jitter.py`, which also labels the mirrored panels). For YOLO it replaces the
-built-in shift and scale.
+Both models find the panel when the frame of the photo is visible and lose it when the frame is hidden. Ultralytics' own shift and mosaic fill the
+border with grey, which keeps the frame visible: with the stock strength they reduce the problem and do not remove it. For this reason the main
+baseline runs use `--jitter 0.7`: a random zoom (0.75 to 1.33) and shift (up to 160 px) with mirrored borders, the same transform for SegFormer
+(`solar/baselines/data.py`) and YOLO (`solar/baselines/yolo_jitter.py`, which also labels the mirrored panels). For YOLO it replaces the built-in
+shift and scale. The jitter run is also three times longer, so it is not a pure comparison of augmentations.
+
+```bash
+A=yolo26n_seg_stock_onnx_fp32; F=$SOLAR_WORK/weights/yolo26n_seg_stock_fp32.onnx
+python scripts/train_yolo.py --out "$SOLAR_WORK/runs/yolo26n_seg_stock" --layout "$SOLAR_WORK/yolo_layout_stock" --epochs 32 --batch 64 --workers 8 --stock
+python scripts/export_onnx.py --kind yolo --weights "$SOLAR_WORK/runs/yolo26n_seg_stock/weights/best.pt" --out $F
+for s in val test; do python scripts/predict_onnx.py --arm $A --kind yolo --weights $F --split $s; done
+python scripts/evaluate.py --arm $A --split val --select-presence
+for f in mirror flat; do
+  python scripts/predict_onnx.py --arm $A --kind yolo --weights $F --split test --shift $f
+  python scripts/evaluate_shift.py --arm $A --split test --fill $f
+done
+python scripts/check_centre_bias.py --weights $F
+```
 
 **Unlabelled panels.** BDAPPV, mainly its Google photos, contains panels without a label, both on roofs next to the annotated installation and in
 photos whose mask is empty. Every model that finds them is charged false positives. BDAPPV precision is therefore underestimated for every model, and

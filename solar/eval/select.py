@@ -34,6 +34,8 @@ def work_folder() -> Path:
 WORK = work_folder()
 RAW = setting("SOLAR_RAW") or REPO  # holds BDAPPV/ and Bradbury/ as downloaded
 DATASET = setting("SOLAR512") or WORK / "solar512"
+POOL = WORK / "solar512_pool"  # Bradbury tiles outside solar512 (scripts/build_bradbury_pool.py)
+POOL_SPLITS = ("pool", "val_full")
 SOURCES = ("bdappv_google", "bdappv_ign", "bradbury")
 
 

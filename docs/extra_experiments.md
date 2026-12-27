@@ -125,3 +125,40 @@ python -I scripts/mirage_retention.py predict --coco "$V" --name mirage_ft --wei
 python -I scripts/mirage_retention.py predict --coco "$V" --name mirage_joint --weights "$W"
 python -I scripts/mirage_retention.py score --coco "$V" base mirage_ft mirage_joint
 ```
+
+## Hard negatives for YOLO26n-seg
+
+Results: [results.md](results.md#hard-negatives-for-yolo26n-seg). The pool takes 14 GB and about 6 minutes to build; predicting it takes about
+26 minutes on a laptop CPU. I trained the two runs in the cloud ([modal.md](modal.md)); the local training command below was not run at full length.
+`build_bradbury_pool.py` runs in the main environment, the rest in the baselines environment.
+
+```bash
+B=yolo26n_seg_jit_onnx_fp32; POOL=$SOLAR_WORK/solar512_pool
+python scripts/build_bradbury_pool.py                       # unused tiles of the training GeoTIFFs, and 12 complete validation GeoTIFFs
+for s in val_full pool; do
+  python scripts/predict_onnx.py --arm $B --kind yolo --weights "$SOLAR_WORK/weights/yolo26n_seg_jit_fp32.onnx" --split $s
+done
+python scripts/mine_hard_negatives.py --arm $B              # writes splits/hard_negatives.txt, splits/random_negatives.txt and a contact sheet
+
+for r in hn rn; do
+  [ $r = hn ] && IDS=$POOL/splits/hard_negatives.txt || IDS=$POOL/splits/random_negatives.txt
+  A=yolo26n_seg_${r}_onnx_fp32; F=$SOLAR_WORK/weights/yolo26n_seg_${r}_fp32.onnx
+  python scripts/train_yolo.py --out "$SOLAR_WORK/runs/yolo26n_seg_$r" --layout "$SOLAR_WORK/yolo_layout_$r" \
+      --epochs 100 --batch 64 --jitter 0.7 --workers 8 --extra-ids $IDS
+  python scripts/export_onnx.py --kind yolo --weights "$SOLAR_WORK/runs/yolo26n_seg_$r/weights/best.pt" --out $F
+  for s in val val_full; do python scripts/predict_onnx.py --arm $A --kind yolo --weights $F --split $s; done
+  python scripts/evaluate.py --arm $A --split val --select-presence
+done
+ARMS=$B,yolo26n_seg_hn_onnx_fp32,yolo26n_seg_rn_onnx_fp32
+python scripts/geotiff_breakdown.py --split val --arms $ARMS --reference $B --name hard_negatives
+
+# the settings are fixed from here on
+for r in hn rn; do
+  A=yolo26n_seg_${r}_onnx_fp32; F=$SOLAR_WORK/weights/yolo26n_seg_${r}_fp32.onnx
+  for s in test test_full; do python scripts/predict_onnx.py --arm $A --kind yolo --weights $F --split $s; done
+  python scripts/predict_onnx.py --arm $A --kind yolo --weights $F --split test --shift
+  python scripts/evaluate_shift.py --arm $A --split test
+  python scripts/evaluate.py --arm $A --split test
+done
+python scripts/geotiff_breakdown.py --arms $ARMS --reference $B --name hard_negatives
+```

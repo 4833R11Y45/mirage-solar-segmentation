@@ -3,7 +3,8 @@
     pack_dataset.py --splits train val --out work/pack/solar512_trainval.tar
 
 The tar holds images (lossless WebP by default: same pixels, smaller than the PNGs), masks, YOLO labels
-and a manifest with only the packed rows, so a training container has no test data at all.
+and a manifest with only the packed rows, so a training container has no test data at all. ``--dataset <pool folder> --splits pool --ids hard.txt random.txt``
+packs the extra tiles of the hard-negative runs; they are unpacked next to the dataset, into solar512_pool/.
 ``pack.json`` in the tar holds the row counts, the SHA-256 of that manifest and one over all masks and
 labels. Cloud training copies it into the run's modal.json, which proves which labels the run used. The same
 file with the SHA-256 of the tar is written next to the tar.
@@ -27,7 +28,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from solar.eval.select import DATASET, load_manifest, select  # noqa: E402
 
-NAME = "solar512_pack"
+NAME = "solar512_pack"  # top folder in the tar; the pool has its own, see modal_app.py
 
 
 def encode(job: tuple[str, str]) -> bytes:
@@ -51,7 +52,8 @@ def file_sha256(path: Path) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", type=Path, default=DATASET)
-    ap.add_argument("--splits", nargs="+", default=["train", "val"], choices=("train", "val", "test"))
+    ap.add_argument("--splits", nargs="+", default=["train", "val"], choices=("train", "val", "test", "pool"))
+    ap.add_argument("--ids", type=Path, nargs="+", help="pack only the samples listed in these files")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--format", choices=("webp", "png"), default="webp")
     ap.add_argument("--limit", type=int, help="per split, for testing")
@@ -59,13 +61,16 @@ def main() -> None:
     args = ap.parse_args()
     manifest = load_manifest(args.dataset)
     rows = {s: select(s, limit=args.limit, manifest=manifest) for s in args.splits}
+    if args.ids:
+        wanted = {i for f in args.ids for i in f.read_text().split()}
+        rows = {s: r[r["sample_id"].isin(wanted)] for s, r in rows.items()}
     ids = {i for r in rows.values() for i in r["sample_id"]}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     tmp, t0, sizes = args.out.with_suffix(".partial"), time.time(), {}
-    truth = hashlib.sha256()
+    truth, top = hashlib.sha256(), "solar512_pool" if args.splits == ["pool"] else NAME
 
     def add(tar, name, data):
-        info = tarfile.TarInfo(f"{NAME}/{name}")
+        info = tarfile.TarInfo(f"{top}/{name}")
         info.size, info.mode = len(data), 0o644
         tar.addfile(info, io.BytesIO(data))
         kind = name.split("/")[0]

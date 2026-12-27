@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from solar.baselines import predict
-from solar.eval.select import DATASET, WORK
+from solar.eval.select import DATASET, POOL_SPLITS, WORK
 
 
 def main(doc: str, suffix: str) -> None:
@@ -15,7 +15,7 @@ def main(doc: str, suffix: str) -> None:
     ap.add_argument("--arm", required=True)
     ap.add_argument("--kind", required=True, choices=("segformer", "yolo"))
     ap.add_argument("--weights", required=True, type=Path)
-    ap.add_argument("--split", required=True, choices=("val", "test", "test_full"), help="val first: it sets the threshold")
+    ap.add_argument("--split", required=True, choices=("val", "test", "test_full", *POOL_SPLITS), help="val first: it sets the threshold")
     ap.add_argument("--dataset", type=Path, default=DATASET)
     ap.add_argument("--root", type=Path, default=WORK)
     ap.add_argument("--threads", type=int)

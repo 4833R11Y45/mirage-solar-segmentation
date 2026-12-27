@@ -42,6 +42,7 @@ Test split, 7,789 tiles of 512 x 512 px that no model saw in training or model s
   middle. Compare with the Google and IGN columns.
 - **GeoTIFFs**: 12 complete Bradbury images, where 85% of the tiles have no panel. This is the closest to real use.
   For SegFormer-B0 and YOLO26n-seg almost the whole drop against the Bradbury tiles comes from false panels on a few empty tiles: [breakdown](docs/results.md#complete-geotiffs-where-the-errors-are).
+  Training YOLO26n-seg on mined hard negatives halves those false panels but costs recall: [hard negatives](docs/results.md#hard-negatives-for-yolo26n-seg).
 - **ms per tile**: median on an idle Intel Core i5-13420H laptop, from pixels to mask. CPU with 1 thread and with all 12; browser (WebAssembly in headless
   Chromium) with 1 and with 4 threads. The Mirage browser engine has one thread only.
 
@@ -59,8 +60,9 @@ What I take from it:
   allows it without buying a licence or retraining from other weights. The terms of the training photos apply to all three. See [Licences](#licences).
 - **Few labels are no advantage for Mirage.** SegFormer-B0 is better at every size I tried ([below](#with-few-labelled-images)).
 - **Several tasks in one file cost accuracy.** Training on panels alone erases Mirage's general abilities; training that keeps them costs 0.09 to 0.17 IoU on panels ([below](#one-file-for-several-tasks)).
-- **YOLO26n-seg trained with the usual settings learned the photo centre.** Moving the Google photos by 96 px dropped it from 0.834 to 0.287. Random zoom and shift
-  with mirrored borders ("jitter") during training fixes this (0.878 to 0.876). SegFormer-B0 hardly had the problem.
+- **YOLO26n-seg without jitter learned the photo centre.** Moving the Google photos by 96 px dropped it from 0.868 to 0.628 with the stock Ultralytics
+  settings, and from 0.834 to 0.287 with the milder zoom and mosaic I first used. Random zoom and shift with mirrored borders ("jitter") during training
+  fixes this (0.878 to 0.876). SegFormer-B0 hardly had the problem.
 
 ![Six IGN test photos with ground truth and the masks of the three models](docs/figures/examples_ign.png)
 

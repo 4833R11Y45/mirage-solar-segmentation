@@ -64,7 +64,7 @@ def on(fn, gpu: str, cores: int, minutes: float):
     return fn.with_options(gpu=gpu, cpu=(cores, cores), memory=cores * GIB_PER_CORE * 1024, timeout=int((minutes + 10) * 60))
 
 
-def unpack(name: str = "solar512_trainval") -> tuple[Path, dict]:
+def unpack(name: str = "solar512_trainval", folder: str = "solar512_pack") -> tuple[Path, dict]:
     """Extract to the container disk, checking the SHA-256 of the tar on the way.
 
     The volume holds <name>.tar with <name>.json (modal_dataset.py) or <name>/part_* with <name>/pack.json
@@ -90,7 +90,7 @@ def unpack(name: str = "solar512_trainval") -> tuple[Path, dict]:
     tar.stdin.close()
     if tar.wait() or digest.hexdigest() != expected["tar_sha256"]:
         raise RuntimeError(f"{name}: tar exit code {tar.returncode}, SHA-256 {digest.hexdigest()}, expected {expected['tar_sha256']}")
-    dataset = Path(DATA) / "solar512_pack"
+    dataset = Path(DATA) / folder
     pack = json.loads((dataset / "pack.json").read_text())
     if hashlib.sha256((dataset / "manifest.csv").read_bytes()).hexdigest() != pack["manifest_sha256"]:
         raise RuntimeError("manifest.csv does not match pack.json")
@@ -169,16 +169,18 @@ def train_segformer(name: str, gpu: str, cores: int, epochs: int, batch: int, mi
 @app.function(gpu="L40S", timeout=30 * 60, **common)
 def train_yolo(name: str, gpu: str, cores: int, epochs: int, batch: int, minutes: float, limit_train: int | None = None,
                     limit_val: int | None = None, extend: bool = False, jitter: float = 0.0,
-                    ids: list[str] | None = None, epoch_images: int | None = None):
+                    ids: list[str] | None = None, epoch_images: int | None = None, extra_ids: list[str] | None = None,
+               stock: bool = False):
     from solar.baselines import yolo
 
     run = Path(VOL) / "runs" / name
     begin(run, minutes, extend)
     usage = Usage()
     dataset, pack = unpack()
+    pool = unpack("solar512_pool", "solar512_pool")[0] if extra_ids else None
     out = yolo.train(dataset, run, layout=Path("/root/yolo_layout"), epochs=epochs, batch=batch, workers=2 * cores - 2,
                      device="0", limit_train=limit_train, limit_val=limit_val, max_minutes=minutes, on_checkpoint=vol.commit,
-                     pretrained="/root/yolo26n-seg.pt", jitter=jitter, ids=ids, epoch_images=epoch_images)
+                     pretrained="/root/yolo26n-seg.pt", jitter=jitter, ids=ids, epoch_images=epoch_images, extra_ids=extra_ids, pool=pool, stock=stock)
     return _finish(run, name, gpu, cores, pack, usage, out)
 
 
@@ -221,13 +223,16 @@ def probe(gpu: str = "A10,L40S", cores: int = CORES, images: int = 3200, epochs:
 
 @app.local_entrypoint()
 def launch(model: str, gpu: str = "A10", cores: int = CORES, epochs: int = 10, batch: int = 0, minutes: float = 40, name: str = "",
-           extend: bool = False, jitter: float = 0.0, ids: str = "", epoch_images: int = 0):
-    """--ids is a local file of training sample ids, --epoch-images repeats them to that many images per epoch."""
+           extend: bool = False, jitter: float = 0.0, ids: str = "", epoch_images: int = 0, extra_ids: str = "", stock: bool = False):
+    """--ids is a local file of training sample ids, --epoch-images repeats them to that many images per epoch.
+    --extra-ids (YOLO only) is a local file of pool tiles to add; they must be on the volume as solar512_pool (pack_dataset.py, upload_pack.py).
+    --stock (YOLO only) trains with the default augmentation of Ultralytics."""
     fn, default_name, default_batch = TRAIN[model]
     ceiling = (minutes + 10) * 60 * rate(gpu, cores)
     print(f"{model} on {gpu}: {rate(gpu, cores) * 3600:.2f} USD/h, normally at most {ceiling:.2f} USD, about twice that if preempted near the end")
     print(on(fn, gpu, cores, minutes).remote(name or default_name, gpu, cores, epochs, batch or default_batch, minutes, extend=extend, jitter=jitter,
-                                             ids=Path(ids).read_text().split() if ids else None, epoch_images=epoch_images or None))
+                                             ids=Path(ids).read_text().split() if ids else None, epoch_images=epoch_images or None,
+                                             **({"extra_ids": Path(extra_ids).read_text().split()} if extra_ids else {}), **({"stock": True} if stock else {})))
 
 
 @app.local_entrypoint()

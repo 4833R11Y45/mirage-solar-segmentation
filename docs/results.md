@@ -51,6 +51,8 @@ Paired bootstrap over installations / GeoTIFFs. An interval that excludes 0 is a
 
 `mirror`: tile moved by 96 px, border mirrored. `flat`: same, border black, so the frame of the photo stays visible. High on `flat` and low on `mirror` means that the model finds the middle of the photo, not only the panel.
 
+`yolo26n_seg_ft` is YOLO26n-seg without jitter with my first, milder augmentation settings; `yolo26n_seg_stock` is the same run with the stock Ultralytics settings. Both ran 32 epochs. Details and commands: [baselines_notes.md](baselines_notes.md).
+
 | arm | google_centred | google_mirror | google_flat | ign_centred | ign_mirror | ign_flat |
 |---|---|---|---|---|---|---|
 | segformer_b0_ft_onnx_fp32 | 0.878 | 0.869 | 0.876 | 0.748 | 0.726 | 0.737 |
@@ -61,6 +63,7 @@ Paired bootstrap over installations / GeoTIFFs. An interval that excludes 0 is a
 | segformer_b0_jit_onnx_fp32 | 0.866 | 0.874 | 0.877 | 0.743 | 0.748 | 0.753 |
 | yolo26n_seg_ft_onnx_int8 | 0.848 | 0.215 | n/a | 0.727 | 0.691 | n/a |
 | yolo26n_seg_ft_onnx_fp32 | 0.834 | 0.287 | 0.877 | 0.725 | 0.692 | 0.747 |
+| yolo26n_seg_stock_onnx_fp32 | 0.868 | 0.628 | 0.880 | 0.722 | 0.706 | 0.746 |
 | mirage_ft_jax | 0.836 | 0.773 | n/a | 0.674 | 0.652 | n/a |
 | mirage_ft | 0.832 | 0.772 | n/a | 0.674 | 0.654 | n/a |
 | mirage_base | 0.084 | 0.058 | n/a | 0.062 | 0.041 | n/a |
@@ -89,6 +92,47 @@ Notes:
 - Some of these false panels are missing labels. I looked at the 24 largest of the 47 empty tiles that YOLO26n-seg fp32 marks (81% of its false-positive
   pixels on empty tiles): about 5 look like real panels without a label and hold 30% of those pixels, about 10 are clear errors (pergolas, patio covers,
   skylights, bleachers, a tarp) and 9 I could not decide from the image. The labels were left as they are.
+
+## Hard negatives for YOLO26n-seg
+
+An attempt to remove the false panels on empty tiles. The training GeoTIFFs of Bradbury hold 31,626 empty tiles that the training set does not use.
+The jitter model marks a panel on 669 of them (2.1%); these are the hard negatives, mostly ribbed metal roofs, storage units, greenhouses and
+stadium seating. Two new runs repeat the jitter recipe (100 epochs, same seed) with 669 extra empty tiles: `hn` with the hard negatives, `rn` with 669
+random tiles of the same pool as a control. Thresholds were chosen on validation before the test images were predicted, and test was predicted once.
+One seed per run. Commands: [extra_experiments.md](extra_experiments.md).
+
+Test, fp32 ONNX:
+
+| arm | IoU, all test tiles | IoU, Bradbury test tiles | IoU, 12 complete GeoTIFFs | precision | recall | IoU, GeoTIFF tiles with a panel | empty tiles with a false panel (of 1,014) | off-centre Google / IGN |
+|---|---|---|---|---|---|---|---|---|
+| yolo26n_seg_jit (baseline) | 0.833 | 0.692 | 0.582 | 0.707 | 0.767 | 0.678 | 47 (4.6%) | 0.876 / 0.736 |
+| yolo26n_seg_hn | 0.832 | 0.637 | 0.627 | 0.799 | 0.745 | 0.670 | 20 (2.0%) | 0.876 / 0.736 |
+| yolo26n_seg_rn | 0.832 | 0.660 | 0.601 | 0.767 | 0.735 | 0.658 | 27 (2.7%) | 0.882 / 0.742 |
+
+IoU on the complete GeoTIFFs minus the baseline, 95% interval from drawing the 12 GeoTIFFs with replacement: `hn` +0.045 (+0.012 to +0.090), `rn`
++0.019 (-0.011 to +0.061).
+
+Validation (12 complete validation GeoTIFFs, 1,092 empty tiles):
+
+| arm | IoU, all val tiles | IoU, Bradbury val tiles | IoU, 12 complete GeoTIFFs | precision | recall | empty tiles with a false panel |
+|---|---|---|---|---|---|---|
+| yolo26n_seg_jit (baseline) | 0.815 | 0.707 | 0.487 | 0.682 | 0.631 | 51 (4.7%) |
+| yolo26n_seg_hn | 0.804 | 0.685 | 0.412 | 0.733 | 0.486 | 25 (2.3%) |
+| yolo26n_seg_rn | 0.802 | 0.677 | 0.359 | 0.663 | 0.440 | 39 (3.6%) |
+
+Difference to the baseline on the validation GeoTIFFs: `hn` -0.075 (-0.153 to +0.051), `rn` -0.128 (-0.240 to +0.015).
+
+What I take from it:
+
+- **Fewer false panels, on both sets of GeoTIFFs.** Hard negatives halve the empty tiles with a false panel (47 to 20 on test, 51 to 25 on validation).
+- **Random empty tiles give much of the same effect** (47 to 27 on test, 51 to 39 on validation), so part of the gain comes from more empty Bradbury tiles
+  of any kind.
+- **Recall falls.** On the ordinary Bradbury test tiles the IoU drops from 0.692 to 0.637 (`hn`) and 0.660 (`rn`). The control drops too, so with one
+  seed per run I cannot separate the effect of the tiles from the variation between training runs.
+- **IoU on complete GeoTIFFs improves on test and not on validation.** The validation figure is a weak measure: one tile of a solar farm holds 47% of
+  the panel pixels of those 12 images, and the three models find different shares of it.
+- **Not a clear win.** If false panels on empty roofs cost more than missed panels, the `hn` model is the better choice; for the benchmark the
+  baseline stays as it is. About 4 to 6 of the 60 largest hard negatives may be real panels or solar pool heating without a label; they were left in.
 
 ## Scored as in the publications
 

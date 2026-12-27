@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from solar.eval.select import image_path, select
+from solar.eval.select import POOL, image_path, load_manifest, select
 from solar.tiling import TILE
 
 TRAIN_SPLITS = ("train", "val")
@@ -32,6 +32,15 @@ def training_rows(dataset: Path, split: str, limit: int | None = None, ids: list
         if epoch_images % len(rows):
             raise ValueError(f"{epoch_images} images per epoch is not a multiple of {len(rows)}")
         rows = pd.concat([rows] * (epoch_images // len(rows)), ignore_index=True)
+    return rows
+
+
+def extra_rows(ids: list[str], pool: Path = POOL) -> pd.DataFrame:
+    """Tiles to add to the training set. Only the ``pool`` split is allowed: its GeoTIFFs all belong to train."""
+    rows = load_manifest(pool)
+    rows = rows[(rows["split"] == "pool") & rows["sample_id"].isin(ids)].sort_values("sample_id").reset_index(drop=True)
+    if len(rows) != len(ids):
+        raise ValueError(f"{len(ids) - len(rows)} listed tiles are not in the pool, or some are listed twice")
     return rows
 
 
@@ -106,8 +115,8 @@ class SegmentationData:
 
 
 def make_yolo_layout(dataset: Path, out: Path, limit_train: int | None = None, limit_val: int | None = None,
-                     ids: list[str] | None = None, epoch_images: int | None = None) -> Path:
-    """Symlinked Ultralytics layout of the usable train and val rows. Returns data.yaml (it has no test entry)."""
+                     ids: list[str] | None = None, epoch_images: int | None = None, extra_ids: list[str] | None = None, pool: Path = POOL) -> Path:
+    """Symlinked Ultralytics layout of the usable train and val rows, plus the pool tiles in ``extra_ids``. Returns data.yaml (it has no test entry)."""
     dataset, out = Path(dataset).resolve(), Path(out)
     if out.exists():
         if not (out / "data.yaml").exists():
@@ -122,5 +131,10 @@ def make_yolo_layout(dataset: Path, out: Path, limit_train: int | None = None, l
             src, name = image_path(dataset, split, sid), f"{sid}__{k}" if k else sid
             os.symlink(src, out / "images" / split / (name + src.suffix))
             os.symlink(dataset / "yolo_seg" / "labels" / split / f"{sid}.txt", out / "labels" / split / f"{name}.txt")
+    for sid in extra_rows(extra_ids, pool)["sample_id"] if extra_ids else ():
+        pool = Path(pool).resolve()
+        src = image_path(pool, "pool", sid)
+        os.symlink(src, out / "images/train" / src.name)
+        os.symlink(pool / "yolo_seg/labels/pool" / f"{sid}.txt", out / "labels/train" / f"{sid}.txt")
     (out / "data.yaml").write_text(f"path: {out.resolve()}\ntrain: images/train\nval: images/val\nnames:\n  0: solar_panel\n")
     return out / "data.yaml"
