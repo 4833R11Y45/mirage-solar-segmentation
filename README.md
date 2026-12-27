@@ -41,6 +41,7 @@ Test split, 7,789 tiles of 512 x 512 px that no model saw in training or model s
 - **Moved 96 px**: the BDAPPV tiles shifted by 96 px, scored for Google / IGN. The photos are centred on the installation, so a model can score well by looking in the
   middle. Compare with the Google and IGN columns.
 - **GeoTIFFs**: 12 complete Bradbury images, where 85% of the tiles have no panel. This is the closest to real use.
+  For SegFormer-B0 and YOLO26n-seg almost the whole drop against the Bradbury tiles comes from false panels on a few empty tiles: [breakdown](docs/results.md#complete-geotiffs-where-the-errors-are).
 - **ms per tile**: median on an idle Intel Core i5-13420H laptop, from pixels to mask. CPU with 1 thread and with all 12; browser (WebAssembly in headless
   Chromium) with 1 and with 4 threads. The Mirage browser engine has one thread only.
 
@@ -338,6 +339,7 @@ Compare all scored models, and score them the way the publications do:
 ```bash
 python scripts/compare.py --split test                                            # $SOLAR_WORK/results/comparison__test.md
 python scripts/evaluate_published.py --arm segformer_b0_jit_onnx_fp32 --arm yolo26n_seg_jit_onnx_fp32 --arm mirage_ft
+python scripts/geotiff_breakdown.py                                               # complete GeoTIFFs: empty tiles against tiles with a panel
 ```
 
 To segment your own image of any size, split it into tiles and put the masks back together:
@@ -393,6 +395,7 @@ than 4 for the two ONNX models.
 
 - **Missing labels.** BDAPPV has panels without a label, on neighbouring roofs and in photos with an empty mask. I looked at the 40 largest false positives of SegFormer-B0:
   about 24 seem to be real panels. This is an estimate by eye. Precision on BDAPPV is therefore understated for every model. I left the test labels as they are.
+  The complete Bradbury images have the same problem: of the 24 largest false panels of YOLO26n-seg on empty tiles, about 5 look like real panels.
 - **Mirage on Bradbury.** IoU 0.43 on tiles and 0.29 on complete images, with a precision of 0.37. Do not use it for counting panels over whole areas.
 - **Mirage depends on the machine.** The same weights gave slightly different answers on CPUs with other instruction sets, on AMD instead of Intel, and with another C library.
   Pooled scores moved within their uncertainty. The quantized ONNX models use 7-bit weights because 8-bit ones broke on CPUs without VNNI instructions.

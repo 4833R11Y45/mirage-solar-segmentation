@@ -65,6 +65,31 @@ Paired bootstrap over installations / GeoTIFFs. An interval that excludes 0 is a
 | mirage_ft | 0.832 | 0.772 | n/a | 0.674 | 0.654 | n/a |
 | mirage_base | 0.084 | 0.058 | n/a | 0.062 | 0.041 | n/a |
 
+## Complete GeoTIFFs: where the errors are
+
+The 12 complete Bradbury GeoTIFFs have 1,188 tiles and 1,014 of them hold no panel. This table separates those tiles from the 174 with a panel
+(`python scripts/geotiff_breakdown.py`).
+
+| arm | IoU, Bradbury test tiles | IoU, GeoTIFF tiles with a panel | IoU, all GeoTIFF tiles | precision, tiles with a panel | precision, all tiles | recall | empty tiles with a false panel | false-positive pixels on empty tiles |
+|---|---|---|---|---|---|---|---|---|
+| yolo26n_seg_jit_onnx_fp32 | 0.692 | 0.678 | 0.582 | 0.853 | 0.707 | 0.767 | 47 (4.6%) | 59% |
+| yolo26n_seg_jit_onnx_int8 | 0.697 | 0.654 | 0.535 | 0.824 | 0.643 | 0.761 | 38 (3.7%) | 61% |
+| segformer_b0_jit_onnx_fp32 | 0.706 | 0.688 | 0.555 | 0.854 | 0.658 | 0.779 | 72 (7.1%) | 67% |
+| segformer_b0_jit_onnx_int8 | 0.700 | 0.686 | 0.569 | 0.871 | 0.690 | 0.764 | 72 (7.1%) | 67% |
+| mirage_ft | 0.430 | 0.465 | 0.285 | 0.744 | 0.370 | 0.553 | 144 (14.2%) | 80% |
+| mirage_ft_jax | 0.450 | 0.471 | 0.289 | 0.748 | 0.373 | 0.560 | 142 (14.0%) | 80% |
+
+Notes:
+
+- For SegFormer-B0 and YOLO26n-seg almost the whole drop from the Bradbury test tiles to the complete images comes from tiles without a panel:
+  on the tiles with a panel the IoU is within 0.02 of the test tiles (0.04 for YOLO26n-seg int8).
+- A small share of the empty tiles carries most of the false-positive pixels: 47 tiles (4.6%) for YOLO26n-seg fp32, 72 (7.1%) for SegFormer-B0, 144 (14.2%) for Mirage.
+- The training set is not short of empty tiles: half of the Bradbury training tiles (5,135 of 10,270) and about half of all training tiles hold no panel.
+- Mirage is also weaker on the tiles with a panel (0.465), so empty tiles explain only part of its result.
+- Some of these false panels are missing labels. I looked at the 24 largest of the 47 empty tiles that YOLO26n-seg fp32 marks (81% of its false-positive
+  pixels on empty tiles): about 5 look like real panels without a label and hold 30% of those pixels, about 10 are clear errors (pergolas, patio covers,
+  skylights, bleachers, a tarp) and 9 I could not decide from the image. The labels were left as they are.
+
 ## Scored as in the publications
 
 Written by `scripts/evaluate_published.py`.
