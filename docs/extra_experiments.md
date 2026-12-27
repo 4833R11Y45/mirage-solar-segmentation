@@ -140,25 +140,27 @@ for s in val_full pool; do
 done
 python scripts/mine_hard_negatives.py --arm $B              # writes splits/hard_negatives.txt, splits/random_negatives.txt and a contact sheet
 
-for r in hn rn; do
+for r in hn rn; do for seed in 0 1; do
   [ $r = hn ] && IDS=$POOL/splits/hard_negatives.txt || IDS=$POOL/splits/random_negatives.txt
-  A=yolo26n_seg_${r}_onnx_fp32; F=$SOLAR_WORK/weights/yolo26n_seg_${r}_fp32.onnx
-  python scripts/train_yolo.py --out "$SOLAR_WORK/runs/yolo26n_seg_$r" --layout "$SOLAR_WORK/yolo_layout_$r" \
-      --epochs 100 --batch 64 --jitter 0.7 --workers 8 --extra-ids $IDS
-  python scripts/export_onnx.py --kind yolo --weights "$SOLAR_WORK/runs/yolo26n_seg_$r/weights/best.pt" --out $F
+  [ $seed = 0 ] && N=yolo26n_seg_$r || N=yolo26n_seg_${r}_s$seed
+  A=${N}_onnx_fp32; F=$SOLAR_WORK/weights/${N}_fp32.onnx
+  python scripts/train_yolo.py --out "$SOLAR_WORK/runs/$N" --layout "$SOLAR_WORK/yolo_layout_$N" \
+      --epochs 100 --batch 64 --jitter 0.7 --workers 8 --seed $seed --extra-ids $IDS
+  python scripts/export_onnx.py --kind yolo --weights "$SOLAR_WORK/runs/$N/weights/best.pt" --out $F
   for s in val val_full; do python scripts/predict_onnx.py --arm $A --kind yolo --weights $F --split $s; done
   python scripts/evaluate.py --arm $A --split val --select-presence
-done
-ARMS=$B,yolo26n_seg_hn_onnx_fp32,yolo26n_seg_rn_onnx_fp32
-python scripts/geotiff_breakdown.py --split val --arms $ARMS --reference $B --name hard_negatives
+done; done
+H=yolo26n_seg_hn_onnx_fp32; R=yolo26n_seg_rn_onnx_fp32
+ARMS=$B,$H,$R,yolo26n_seg_hn_s1_onnx_fp32,yolo26n_seg_rn_s1_onnx_fp32
+python scripts/geotiff_breakdown.py --split val --arms $ARMS --reference $B,$H,$R --name hard_negatives_seeds
 
 # the settings are fixed from here on
-for r in hn rn; do
-  A=yolo26n_seg_${r}_onnx_fp32; F=$SOLAR_WORK/weights/yolo26n_seg_${r}_fp32.onnx
+for N in yolo26n_seg_hn yolo26n_seg_rn yolo26n_seg_hn_s1 yolo26n_seg_rn_s1; do
+  A=${N}_onnx_fp32; F=$SOLAR_WORK/weights/${N}_fp32.onnx
   for s in test test_full; do python scripts/predict_onnx.py --arm $A --kind yolo --weights $F --split $s; done
   python scripts/predict_onnx.py --arm $A --kind yolo --weights $F --split test --shift
   python scripts/evaluate_shift.py --arm $A --split test
   python scripts/evaluate.py --arm $A --split test
 done
-python scripts/geotiff_breakdown.py --arms $ARMS --reference $B --name hard_negatives
+python scripts/geotiff_breakdown.py --arms $ARMS --reference $B,$H,$R --name hard_negatives_seeds
 ```

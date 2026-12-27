@@ -45,10 +45,11 @@ def test_hard_tiles_are_empty_and_the_control_has_the_same_size():
 
 
 def test_paired_interval_covers_the_difference():
-    base = {"arm": "a", "per_image": {f"g{i}": [100, 50 + i, 20] for i in range(12)}}
-    better = {"arm": "b", "per_image": {k: [tp, fp - 20, fn] for k, (tp, fp, fn) in base["per_image"].items()}}
+    base = {"arm": "a", "per_image": {f"g{i}": [100, 50 + i, 20] for i in range(12)}, "alarms_per_image": {f"g{i}": 4 for i in range(12)}}
+    better = {"arm": "b", "alarms_per_image": {f"g{i}": 3 for i in range(12)}, "per_image": {k: [tp, fp - 20, fn] for k, (tp, fp, fn) in base["per_image"].items()}}
     d = paired("a", better, base)
     assert 0 < d["lo"] < d["iou_diff"] < d["hi"] and (d["geotiffs_better"], d["geotiffs_worse"]) == (12, 0)
+    assert d["alarms_diff"] == -12 and d["alarms_interval"] == [-12, -12]
 
 
 @pytest.mark.skipif(not (POOL / "manifest.csv").exists(), reason="pool not built")

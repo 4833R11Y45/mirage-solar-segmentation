@@ -97,41 +97,52 @@ Notes:
 
 An attempt to remove the false panels on empty tiles. The training GeoTIFFs of Bradbury hold 31,626 empty tiles that the training set does not use.
 The jitter model marks a panel on 669 of them (2.1%); these are the hard negatives, mostly ribbed metal roofs, storage units, greenhouses and
-stadium seating. Two new runs repeat the jitter recipe (100 epochs, same seed) with 669 extra empty tiles: `hn` with the hard negatives, `rn` with 669
-random tiles of the same pool as a control. Thresholds were chosen on validation before the test images were predicted, and test was predicted once.
-One seed per run. Commands: [extra_experiments.md](extra_experiments.md).
+stadium seating. The new runs repeat the jitter recipe (100 epochs) with 669 extra empty tiles: `hn` with the hard negatives, `rn` with 669
+random tiles of the same pool as a control, each with training seeds 0 and 1. The baseline has seed 0 only. Thresholds were chosen on validation
+before the test images were predicted, and test was predicted once per run. Commands: [extra_experiments.md](extra_experiments.md).
 
 Test, fp32 ONNX:
 
-| arm | IoU, all test tiles | IoU, Bradbury test tiles | IoU, 12 complete GeoTIFFs | precision | recall | IoU, GeoTIFF tiles with a panel | empty tiles with a false panel (of 1,014) | off-centre Google / IGN |
-|---|---|---|---|---|---|---|---|---|
-| yolo26n_seg_jit (baseline) | 0.833 | 0.692 | 0.582 | 0.707 | 0.767 | 0.678 | 47 (4.6%) | 0.876 / 0.736 |
-| yolo26n_seg_hn | 0.832 | 0.637 | 0.627 | 0.799 | 0.745 | 0.670 | 20 (2.0%) | 0.876 / 0.736 |
-| yolo26n_seg_rn | 0.832 | 0.660 | 0.601 | 0.767 | 0.735 | 0.658 | 27 (2.7%) | 0.882 / 0.742 |
+| run | IoU, all test tiles | Bradbury test tiles: IoU | precision | recall | 12 complete GeoTIFFs: IoU | precision | recall | empty tiles with a false panel (of 1,014) | off-centre Google / IGN |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline (`yolo26n_seg_jit`) | 0.833 | 0.692 | 0.833 | 0.803 | 0.582 | 0.707 | 0.767 | 47 | 0.876 / 0.736 |
+| `hn`, seed 0 | 0.832 | 0.637 | 0.838 | 0.727 | 0.627 | 0.799 | 0.745 | 20 | 0.876 / 0.736 |
+| `hn`, seed 1 | 0.832 | 0.612 | 0.848 | 0.687 | 0.633 | 0.788 | 0.763 | 21 | 0.880 / 0.741 |
+| `rn`, seed 0 | 0.832 | 0.660 | 0.841 | 0.754 | 0.601 | 0.767 | 0.735 | 27 | 0.882 / 0.742 |
+| `rn`, seed 1 | 0.834 | 0.672 | 0.853 | 0.760 | 0.526 | 0.632 | 0.759 | 40 | 0.876 / 0.735 |
 
-IoU on the complete GeoTIFFs minus the baseline, 95% interval from drawing the 12 GeoTIFFs with replacement: `hn` +0.045 (+0.012 to +0.090), `rn`
-+0.019 (-0.011 to +0.061).
+Minus the baseline, with 95% intervals from drawing the 12 GeoTIFFs with replacement:
+
+| run | IoU, complete GeoTIFFs | empty tiles with a false panel | IoU, Bradbury test tiles |
+|---|---|---|---|
+| `hn`, seed 0 | +0.045 (+0.012 to +0.090) | -27 (-42 to -13) | -0.054 (-0.093 to -0.018) |
+| `hn`, seed 1 | +0.051 (+0.027 to +0.069) | -26 (-39 to -14) | -0.080 (-0.165 to -0.005) |
+| `rn`, seed 0 | +0.019 (-0.011 to +0.061) | -20 (-31 to -10) | -0.032 (-0.076 to -0.002) |
+| `rn`, seed 1 | -0.055 (-0.115 to +0.005) | -7 (-17 to +2) | -0.020 (-0.053 to +0.014) |
 
 Validation (12 complete validation GeoTIFFs, 1,092 empty tiles):
 
-| arm | IoU, all val tiles | IoU, Bradbury val tiles | IoU, 12 complete GeoTIFFs | precision | recall | empty tiles with a false panel |
+| run | IoU, all val tiles | Bradbury val tiles: IoU | recall | 12 complete GeoTIFFs: IoU | the same without the largest tile | empty tiles with a false panel |
 |---|---|---|---|---|---|---|
-| yolo26n_seg_jit (baseline) | 0.815 | 0.707 | 0.487 | 0.682 | 0.631 | 51 (4.7%) |
-| yolo26n_seg_hn | 0.804 | 0.685 | 0.412 | 0.733 | 0.486 | 25 (2.3%) |
-| yolo26n_seg_rn | 0.802 | 0.677 | 0.359 | 0.663 | 0.440 | 39 (3.6%) |
-
-Difference to the baseline on the validation GeoTIFFs: `hn` -0.075 (-0.153 to +0.051), `rn` -0.128 (-0.240 to +0.015).
+| baseline | 0.815 | 0.707 | 0.789 | 0.487 | 0.475 | 51 |
+| `hn`, seed 0 | 0.804 | 0.685 | 0.749 | 0.412 | 0.447 | 25 |
+| `hn`, seed 1 | 0.804 | 0.661 | 0.719 | 0.305 | 0.439 | 26 |
+| `rn`, seed 0 | 0.802 | 0.677 | 0.739 | 0.359 | 0.470 | 39 |
+| `rn`, seed 1 | 0.807 | 0.664 | 0.735 | 0.328 | 0.438 | 52 |
 
 What I take from it:
 
-- **Fewer false panels, on both sets of GeoTIFFs.** Hard negatives halve the empty tiles with a false panel (47 to 20 on test, 51 to 25 on validation).
-- **Random empty tiles give much of the same effect** (47 to 27 on test, 51 to 39 on validation), so part of the gain comes from more empty Bradbury tiles
-  of any kind.
-- **Recall falls.** On the ordinary Bradbury test tiles the IoU drops from 0.692 to 0.637 (`hn`) and 0.660 (`rn`). The control drops too, so with one
-  seed per run I cannot separate the effect of the tiles from the variation between training runs.
-- **IoU on complete GeoTIFFs improves on test and not on validation.** The validation figure is a weak measure: one tile of a solar farm holds 47% of
-  the panel pixels of those 12 images, and the three models find different shares of it.
-- **Not a clear win.** If false panels on empty roofs cost more than missed panels, the `hn` model is the better choice; for the benchmark the
+- **Hard negatives halve the false panels.** Both seeds agree on both sets of GeoTIFFs (47 to 20 and 21 on test, 51 to 25 and 26 on validation).
+- **Random empty tiles do not do this reliably.** One seed gives 27 and 39 tiles, the other 40 and 52, which is no better than the baseline. With
+  seed 0 alone I first read this as "random tiles give much of the same effect"; the second seed does not support that.
+- **Hard negatives cost recall on the ordinary Bradbury tiles** in both seeds (0.803 to 0.727 and 0.687), and the IoU there falls from 0.692 to
+  0.637 and 0.612. The two control runs lose less (0.754 and 0.760).
+- **IoU on the complete test GeoTIFFs improves with hard negatives in both seeds** (+0.045 and +0.051). The validation GeoTIFFs show no gain. Their
+  figure is a weak measure: one tile of a solar farm holds 47% of the panel pixels of those 12 images, and the runs find between 11% and 55% of it.
+  Without that tile all five runs are within 0.04 of each other.
+- **Limits.** The baseline has one seed, so every difference to it mixes the effect of the tiles with the variation between training runs. All four
+  new runs have lower Bradbury recall than the baseline, so its seed may have been a good one. Two seeds give only a rough idea of the spread.
+- **Not a clear win.** If false panels on empty roofs cost more than missed panels, a `hn` model is the better choice; for the benchmark the
   baseline stays as it is. About 4 to 6 of the 60 largest hard negatives may be real panels or solar pool heating without a label; they were left in.
 
 ## Scored as in the publications

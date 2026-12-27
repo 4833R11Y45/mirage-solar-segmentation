@@ -170,7 +170,7 @@ def train_segformer(name: str, gpu: str, cores: int, epochs: int, batch: int, mi
 def train_yolo(name: str, gpu: str, cores: int, epochs: int, batch: int, minutes: float, limit_train: int | None = None,
                     limit_val: int | None = None, extend: bool = False, jitter: float = 0.0,
                     ids: list[str] | None = None, epoch_images: int | None = None, extra_ids: list[str] | None = None,
-               stock: bool = False):
+               stock: bool = False, seed: int = 0):
     from solar.baselines import yolo
 
     run = Path(VOL) / "runs" / name
@@ -180,7 +180,7 @@ def train_yolo(name: str, gpu: str, cores: int, epochs: int, batch: int, minutes
     pool = unpack("solar512_pool", "solar512_pool")[0] if extra_ids else None
     out = yolo.train(dataset, run, layout=Path("/root/yolo_layout"), epochs=epochs, batch=batch, workers=2 * cores - 2,
                      device="0", limit_train=limit_train, limit_val=limit_val, max_minutes=minutes, on_checkpoint=vol.commit,
-                     pretrained="/root/yolo26n-seg.pt", jitter=jitter, ids=ids, epoch_images=epoch_images, extra_ids=extra_ids, pool=pool, stock=stock)
+                     pretrained="/root/yolo26n-seg.pt", jitter=jitter, ids=ids, epoch_images=epoch_images, extra_ids=extra_ids, pool=pool, stock=stock, seed=seed)
     return _finish(run, name, gpu, cores, pack, usage, out)
 
 
@@ -223,16 +223,16 @@ def probe(gpu: str = "A10,L40S", cores: int = CORES, images: int = 3200, epochs:
 
 @app.local_entrypoint()
 def launch(model: str, gpu: str = "A10", cores: int = CORES, epochs: int = 10, batch: int = 0, minutes: float = 40, name: str = "",
-           extend: bool = False, jitter: float = 0.0, ids: str = "", epoch_images: int = 0, extra_ids: str = "", stock: bool = False):
+           extend: bool = False, jitter: float = 0.0, ids: str = "", epoch_images: int = 0, extra_ids: str = "", stock: bool = False, seed: int = 0):
     """--ids is a local file of training sample ids, --epoch-images repeats them to that many images per epoch.
     --extra-ids (YOLO only) is a local file of pool tiles to add; they must be on the volume as solar512_pool (pack_dataset.py, upload_pack.py).
-    --stock (YOLO only) trains with the default augmentation of Ultralytics."""
+    --stock (YOLO only) trains with the default augmentation of Ultralytics, --seed (YOLO only) sets the training seed."""
     fn, default_name, default_batch = TRAIN[model]
     ceiling = (minutes + 10) * 60 * rate(gpu, cores)
     print(f"{model} on {gpu}: {rate(gpu, cores) * 3600:.2f} USD/h, normally at most {ceiling:.2f} USD, about twice that if preempted near the end")
     print(on(fn, gpu, cores, minutes).remote(name or default_name, gpu, cores, epochs, batch or default_batch, minutes, extend=extend, jitter=jitter,
                                              ids=Path(ids).read_text().split() if ids else None, epoch_images=epoch_images or None,
-                                             **({"extra_ids": Path(extra_ids).read_text().split()} if extra_ids else {}), **({"stock": True} if stock else {})))
+                                             **({"extra_ids": Path(extra_ids).read_text().split()} if extra_ids else {}), **({"stock": True} if stock else {}), **({"seed": seed} if seed else {})))
 
 
 @app.local_entrypoint()
